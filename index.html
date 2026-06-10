@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>하루 루틴 트래커 Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .completed { background-color: #def7ec; text-decoration: line-through; color: #03543f; }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans min-h-screen flex justify-center items-start pt-6">
+
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-lg p-6 m-4">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">나의 오늘 루틴</h1>
+                <p id="today-date" class="text-sm text-gray-500">2026년 06월 10일</p>
+            </div>
+            <span class="bg-blue-100 text-blue-800 text-xs font-semibold px-2.5 py-0.5 rounded-full" id="completion-rate">0% 완료</span>
+        </div>
+
+        <div class="flex gap-2 mb-6">
+            <input type="text" id="new-habit-input" placeholder="새로운 루틴을 입력하세요" 
+                   class="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button onclick="addNewHabit()" class="bg-blue-600 hover:bg-blue-700 text-white font-medium px-4 py-2.5 rounded-xl text-sm transition-colors">
+                추가
+            </button>
+        </div>
+
+        <div id="habit-list" class="space-y-3">
+            <p class="text-center text-sm text-gray-400 py-4">루틴을 불러오는 중입니다...</p>
+        </div>
+
+        <hr class="my-6 border-gray-200">
+
+        <div>
+            <h2 class="text-lg font-semibold text-gray-700 mb-3">오늘의 타임라인</h2>
+            <ul id="log-timeline" class="text-sm text-gray-500 list-disc pl-5 space-y-1">
+                </ul>
+        </div>
+    </div>
+
+    <script>
+        // ⚠️ 본인의 구글 Apps Script 웹 앱 URL을 입력하세요!
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbx35HbyEudKI6E8TO2CtR0e8eQ74RKpmliBo82OyBXINNCb0sS_0XBUEI5XYOG2sv-lfA/exec";
+
+        let habits = []; // 시트에서 가져올 루틴 목록
+        let completedToday = []; // 오늘 완료한 루틴 목록
+
+        // 오늘 날짜 설정
+        const today = new Date();
+        const formattedDate = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        document.getElementById('today-date').innerText = `${today.getFullYear()}년 ${today.getMonth()+1}월 ${today.getDate()}일`;
+
+        // 1. 전체 데이터(습관 + 로그) 원격 불러오기
+        async function fetchAllData() {
+            if(GAS_URL.includes("YOUR_GOOGLE_")) return;
+
+            try {
+                const response = await fetch(GAS_URL);
+                const result = await response.json();
+                
+                if (result.status === "success") {
+                    habits = result.habits;
+                    
+                    // 오늘 완료한 로그 필터링
+                    completedToday = result.logs
+                        .filter(log => log.timestamp.startsWith(formattedDate))
+                        .map(log => log.habitName);
+                    
+                    renderApp();
+                    renderTimeline(result.logs.filter(log => log.timestamp.startsWith(formattedDate)));
+                }
+            } catch (error) {
+                console.error("데이터 로드 실패:", error);
+            }
+        }
+
+        // 2. UI 화면 렌더링
+        function renderApp() {
+            const listContainer = document.getElementById('habit-list');
+            listContainer.innerHTML = '';
+
+            if (habits.length === 0) {
+                listContainer.innerHTML = '<p class="text-center text-sm text-gray-400 py-4">등록된 루틴이 없습니다. 하나 추가해 보세요!</p>';
+                document.getElementById('completion-rate').innerText = `0% 완료`;
+                return;
+            }
+
+            habits.forEach(habit => {
+                const isCompleted = completedToday.includes(habit);
+                
+                const habitCard = document.createElement('div');
+                habitCard.className = `flex justify-between items-center p-4 border border-gray-100 rounded-xl transition-all shadow-xs ${isCompleted ? 'completed' : 'bg-gray-50 hover:shadow-md'}`;
+                
+                habitCard.innerHTML = `
+                    <div class="flex-1 flex justify-between items-center cursor-pointer" onclick="${!isCompleted ? `completeHabit('${habit}')` : ''}">
+                        <span class="font-medium">${habit}</span>
+                        <button class="w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 ${isCompleted ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300'}">
+                            ${isCompleted ? '✓' : ''}
+                        </button>
+                    </div>
+                    <button onclick="deleteHabit('${habit}')" class="text-gray-400 hover:text-red-500 font-bold px-2 text-xs transition-colors">
+                        ✕
+                    </button>
+                `;
+
+                listContainer.appendChild(habitCard);
+            });
+
+            // 달성률 계산
+            const rate = habits.length > 0 ? Math.round((completedToday.length / habits.length) * 100) : 0;
+            document.getElementById('completion-rate').innerText = `${rate}% 완료`;
+        }
+
+        // 3. 타임라인 표시
+        function renderTimeline(todayLogs) {
+            const timeline = document.getElementById('log-timeline');
+            timeline.innerHTML = todayLogs.length === 0 ? '<li>아직 완료한 루틴이 없습니다.</li>' : '';
+            
+            todayLogs.forEach(log => {
+                const time = new Date(log.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                const li = document.createElement('li');
+                li.innerText = `[${time}] ${log.habitName} 완료!`;
+                timeline.appendChild(li);
+            });
+        }
+
+        // 4. 새로운 루틴 추가 함수 (시트의 Habits에 반영)
+        async function addNewHabit() {
+            const input = document.getElementById('new-habit-input');
+            const habitName = input.value.trim();
+            if(!habitName) return;
+
+            // UI 선반영
+            habits.push(habitName);
+            renderApp();
+            input.value = '';
+
+            try {
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: JSON.stringify({ action: "add", habitName: habitName })
+                });
+                setTimeout(() => fetchAllData(), 1500); // 1.5초 후 시트와 데이터 동기화
+            } catch (error) {
+                console.error("추가 실패:", error);
+            }
+        }
+
+        // 5. 루틴 삭제 함수 (시트의 Habits에서 제거)
+        async function deleteHabit(habitName) {
+            if(!confirm(`'${habitName}' 루틴을 정말 삭제하시겠습니까?`)) return;
+
+            // UI 선반영
+            habits = habits.filter(h => h !== habitName);
+            completedToday = completedToday.filter(h => h !== habitName);
+            renderApp();
+
+            try {
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: JSON.stringify({ action: "delete", habitName: habitName })
+                });
+                setTimeout(() => fetchAllData(), 1500);
+            } catch (error) {
+                console.error("삭제 실패:", error);
+            }
+        }
+
+        // 6. 루틴 완료 처리 함수 (시트의 Logs에 기록)
+        async function completeHabit(habitName) {
+            completedToday.push(habitName);
+            renderApp();
+
+            try {
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: JSON.stringify({ action: "complete", habitName: habitName })
+                });
+                setTimeout(() => fetchAllData(), 1500);
+            } catch (error) {
+                console.error("완료 처리 실패:", error);
+            }
+        }
+
+        // 초기 데이터 로드 호출
+        fetchAllData();
+    </script>
+</body>
+</html>
